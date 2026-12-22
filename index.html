@@ -6,7 +6,7 @@
 <title>A little favour</title>
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';font-src 'self';img-src 'self' data:;connect-src https://script.google.com https://script.googleusercontent.com;base-uri 'none';form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';font-src 'self';img-src 'self' data:;connect-src https://api.github.com;base-uri 'none';form-action 'none'">
 <meta name="theme-color" content="#dcebd3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -125,19 +125,31 @@ li div{flex:1;min-width:0}li b{display:block;font-weight:800;line-height:1.3;ove
 <script>
 'use strict';
 const $=q=>document.querySelector(q);
-/* Persönlicher Link: #d=<Bereitstellungs-ID>&k=<Sende-Schlüssel>. Der Schlüssel darf nur einreichen und den Stand der eigenen Anfragen sehen. */
+/* Persönlicher Link: #r=<privates Anfragen-Repo>&t=<Schlüssel nur für dieses Repo>. requests.json schreibt nur diese Seite, status.json nur Cortana. */
 function conf(){
-  const h=new URLSearchParams(location.hash.slice(1));let c={d:h.get('d')||'',k:h.get('k')||''};
-  if(!c.d||!c.k){try{c=JSON.parse(localStorage.getItem('favour-link')||'{}')}catch(e){c={}}}
-  if(!/^[\w-]{20,200}$/.test(c.d||'')||!/^[\w-]{16,100}$/.test(c.k||''))return null;
+  const q=new URLSearchParams(location.hash.slice(1));let c={r:q.get('r')||'',t:q.get('t')||''};
+  if(!c.r||!c.t){try{c=JSON.parse(localStorage.getItem('favour-link')||'{}')}catch(e){c={}}}
+  if(!/^[\w.-]+\/[\w.-]+$/.test(c.r||'')||!/^github_pat_\w{20,250}$/.test(c.t||''))return null;
   try{localStorage.setItem('favour-link',JSON.stringify(c))}catch(e){}
   return c}
+const enc=s=>{let b='';for(const x of new TextEncoder().encode(s))b+=String.fromCharCode(x);return btoa(b)},dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+async function gh(file,body){
+  const r=await fetch('https://api.github.com/repos/'+C.r+'/contents/'+file+(body?'':'?t='+Date.now()),{method:body?'PUT':'GET',cache:'no-store',headers:{Authorization:'Bearer '+C.t,Accept:'application/vnd.github+json'},body:body&&JSON.stringify(body)});
+  if(r.status===404&&!body)return {d:null};
+  if(!r.ok){const e=new Error('GitHub '+r.status);e.status=r.status;throw e}
+  const j=await r.json();return body?j:{d:JSON.parse(dec(j.content)),sha:j.sha}}
+const clip=(s,n)=>String(s||'').trim().slice(0,n),KEEP=200;
+async function put(o){
+  for(let n=0;;n++){const f=await gh('requests.json'),l=Array.isArray(f.d)?f.d:[];
+    if(l.some(x=>x.id===o.id))return; /* schon da (zweiter Versuch nach Netzfehler) */
+    l.push({id:o.id,t:Date.now(),what:clip(o.what,200),where:clip(o.where,160),when:clip(o.when,100),text:clip(o.text,1500)});
+    try{await gh('requests.json',{message:'Anfrage',content:enc(JSON.stringify(l.slice(-KEEP),null,1)),...(f.sha?{sha:f.sha}:{})});return}
+    catch(e){if(n>=3||(e.status!==409&&e.status!==422))throw e;await new Promise(r=>setTimeout(r,400*(n+1)))}}}
+async function mine(){const [q,s]=await Promise.all([gh('requests.json'),gh('status.json')]),st=s.d||{};
+  return (Array.isArray(q.d)?q.d:[]).slice().reverse().map(r=>({...r,m:Array.isArray(st[r.id])?st[r.id]:[]}))}
 let C=conf();
 const views=['form','listen','check','done','status','nolink'];
 function show(v){views.forEach(x=>$('#'+x).hidden=x!==v);$('#nav').hidden=v==='nolink'||v==='listen';$('#tAsk').setAttribute('aria-selected',v!=='status');$('#tStatus').setAttribute('aria-selected',v==='status');scrollTo(0,0)}
-async function call(o){ /* text/plain (Standard) → kein CORS-Preflight, den Apps Script nicht beantworten könnte */
-  const r=await fetch('https://script.google.com/macros/s/'+C.d+'/exec',{method:'POST',body:JSON.stringify({key:C.k,...o})});
-  const j=await r.json();if(!j.ok)throw new Error(j.error||'');return j}
 show(C?'form':'nolink');addEventListener('hashchange',()=>{C=conf();show(C?'form':'nolink')});
 
 let sending=false;
@@ -145,9 +157,9 @@ async function send(o,btn,msg){
   if(sending)return;sending=true;msg.textContent='';const t=btn.textContent;btn.disabled=true;btn.textContent='Sending …';
   const id=btn._id=btn._id||[...crypto.getRandomValues(new Uint8Array(9))].map(b=>b.toString(36)).join('');
   try{
-    await call({action:'send',id,...o});
+    await put({id,...o});
     btn._id=null;['what','where','when','text'].forEach(i=>$('#'+i).value='');show('done');$('#dh').focus();
-  }catch(e){msg.textContent=/voll/i.test(e.message)?'There are a lot of open favours already. Please try again later.':/Schl/.test(e.message)?'This link no longer works. Please ask for a new one.':'That didn’t go through. Your text is still here, so just try again.'}
+  }catch(e){msg.textContent=[401,403,404].includes(e.status)?'This link no longer works. Please ask for a new one.':'That didn’t go through. Your text is still here, so just try again.'}
   finally{sending=false;btn.disabled=false;btn.textContent=t}}
 $('#f').onsubmit=e=>{e.preventDefault();const what=$('#what').value.trim();
   if(!what){$('#m1').textContent='Tell me what you need, then send it.';$('#what').focus();return}
@@ -175,7 +187,7 @@ function draw(){const box=$('#list');box.textContent='';$('#sNow').setAttribute(
   if(!l.length){say(old?'Finished favours move here after two days.':'Nothing open right now. Ask me for something!');return}
   const u=document.createElement('ul');l.forEach(m=>u.append(item(m)));box.append(u)}
 async function status(){show('status');draw();if(loading)return;loading=true;
-  try{L=(await call({action:'mine'})).items||[];failed=''}catch(e){failed=/Schl/.test(e.message)?'This link no longer works. Please ask for a new one.':'I can’t load the status right now. Check your connection and open this tab again.'}
+  try{L=await mine();failed=''}catch(e){failed=[401,403,404].includes(e.status)?'This link no longer works. Please ask for a new one.':'I can’t load the status right now. Check your connection and open this tab again.'}
   loading=false;if(!$('#status').hidden)draw()}
 $('#tAsk').onclick=()=>show('form');$('#tStatus').onclick=$('#seeStatus').onclick=status;
 $('#sNow').onclick=()=>{old=false;draw()};$('#sOld').onclick=()=>{old=true;draw()};
