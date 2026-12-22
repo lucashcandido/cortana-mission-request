@@ -47,6 +47,17 @@ button:focus-visible{outline:3px solid var(--leaf-d);outline-offset:3px}
 .back{display:block;margin:12px auto 0;padding:8px 14px;color:var(--soft);font-weight:700}
 .msg{margin:12px 6px 0;color:#8f3f2d;font-weight:700}.msg:empty{display:none}
 .done{text-align:center;padding-top:34px}.done svg{width:84px;height:84px;display:block;margin:0 auto 14px}.done h1{margin-bottom:8px}.done p{margin:0 0 22px;color:var(--soft)}
+nav{position:relative;z-index:2;display:flex;gap:6px;padding:5px;margin-bottom:14px;border-radius:999px;background:#f0f4e6;box-shadow:0 6px 18px rgba(74,110,78,.12)}
+nav button,.sub button{flex:1;padding:10px 12px;border-radius:999px;font-weight:800;color:#4d6353}
+nav button[aria-selected=true]{background:var(--leaf-d);color:#fff}
+.sub{display:flex;gap:6px;margin:-4px 0 14px;border-bottom:2px solid var(--line)}
+.sub button{flex:none;border-radius:0;padding:6px 10px 9px;margin-bottom:-2px;border-bottom:3px solid transparent;font-size:16px}.sub button[aria-selected=true]{border-color:var(--leaf-d);color:var(--ink)}
+ul{list-style:none;margin:0;padding:0}li{display:flex;gap:12px;align-items:flex-start;padding:14px 2px}li+li{border-top:2px dotted #d3e0c9}
+li div{flex:1;min-width:0}li b{display:block;font-weight:800;line-height:1.3;overflow-wrap:anywhere}li div span{display:block;margin-top:2px;font-size:15px;color:var(--soft);overflow-wrap:anywhere}
+.st{flex:none;display:inline-flex!important;align-items:center;gap:5px;margin:0!important;padding:5px 11px 5px 8px;border-radius:999px;font-weight:800;font-size:14px!important;line-height:1.2}
+.st svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.s-pending{background:#f8edc9;color:#6d5718}.s-accepted{background:#d5e8cf;color:#2f6040}.s-denied{background:#f6d9d0;color:#87402f}.s-done{background:#4a7552;color:#fff}
+.hint{margin:4px 2px 0;color:var(--soft)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.steam path{opacity:.6}}
 </style>
 </head>
@@ -63,6 +74,8 @@ button:focus-visible{outline:3px solid var(--leaf-d);outline-offset:3px}
   <path d="M74 152h44l-6 24H80Z" fill="#dca58d"/><path d="M96 152c-2-26-24-30-34-28 2 18 16 28 34 28Zm0 0c-2-34 14-48 26-50 4 22-6 44-26 50Zm0 0c-6-20-6-40-4-56 12 14 14 38 4 56Z" fill="#7fae84"/>
   <path d="M96 150c-2-14-14-22-24-24M97 150c2-18 10-32 20-42" fill="none" stroke="#5f8f67" stroke-width="2.5" stroke-linecap="round"/>
 </svg>
+
+<nav id="nav" role="tablist" aria-label="Pages"><button type="button" role="tab" id="tAsk" aria-selected="true">Ask</button><button type="button" role="tab" id="tStatus" aria-selected="false">Status</button></nav>
 
 <section class="card" id="form">
   <h1>What can I do for you?</h1>
@@ -96,6 +109,13 @@ button:focus-visible{outline:3px solid var(--leaf-d);outline-offset:3px}
   <svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="42" fill="#dcebd3"/><path d="M42 62C22 49 18 39 23 31c5-7 15-5 19 3 4-8 14-10 19-3 5 8 1 18-19 31Z" fill="#eab5a6"/></svg>
   <h1 tabindex="-1" id="dh">It’s on its way</h1><p>I’ll see it as a mission suggestion.</p>
   <button class="go" id="more" type="button">Ask for something else</button>
+  <button class="back" id="seeStatus" type="button">See the status</button>
+</section>
+
+<section class="card" id="status" hidden>
+  <h1>Your favours</h1>
+  <div class="sub" role="tablist" aria-label="Favours"><button type="button" role="tab" id="sNow" aria-selected="true">Current</button><button type="button" role="tab" id="sOld" aria-selected="false">History</button></div>
+  <div id="list" aria-live="polite"></div>
 </section>
 
 <section class="card" id="nolink" hidden>
@@ -105,7 +125,7 @@ button:focus-visible{outline:3px solid var(--leaf-d);outline-offset:3px}
 <script>
 'use strict';
 const $=q=>document.querySelector(q);
-/* Persönlicher Link: #d=<Bereitstellungs-ID>&k=<Sende-Schlüssel>. Der Schlüssel darf nur einreichen, nichts lesen. */
+/* Persönlicher Link: #d=<Bereitstellungs-ID>&k=<Sende-Schlüssel>. Der Schlüssel darf nur einreichen und den Stand der eigenen Anfragen sehen. */
 function conf(){
   const h=new URLSearchParams(location.hash.slice(1));let c={d:h.get('d')||'',k:h.get('k')||''};
   if(!c.d||!c.k){try{c=JSON.parse(localStorage.getItem('favour-link')||'{}')}catch(e){c={}}}
@@ -113,8 +133,11 @@ function conf(){
   try{localStorage.setItem('favour-link',JSON.stringify(c))}catch(e){}
   return c}
 let C=conf();
-const views=['form','listen','check','done','nolink'];
-function show(v){views.forEach(x=>$('#'+x).hidden=x!==v);scrollTo(0,0)}
+const views=['form','listen','check','done','status','nolink'];
+function show(v){views.forEach(x=>$('#'+x).hidden=x!==v);$('#nav').hidden=v==='nolink'||v==='listen';$('#tAsk').setAttribute('aria-selected',v!=='status');$('#tStatus').setAttribute('aria-selected',v==='status');scrollTo(0,0)}
+async function call(o){ /* text/plain (Standard) → kein CORS-Preflight, den Apps Script nicht beantworten könnte */
+  const r=await fetch('https://script.google.com/macros/s/'+C.d+'/exec',{method:'POST',body:JSON.stringify({key:C.k,...o})});
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'');return j}
 show(C?'form':'nolink');addEventListener('hashchange',()=>{C=conf();show(C?'form':'nolink')});
 
 let sending=false;
@@ -122,9 +145,7 @@ async function send(o,btn,msg){
   if(sending)return;sending=true;msg.textContent='';const t=btn.textContent;btn.disabled=true;btn.textContent='Sending …';
   const id=btn._id=btn._id||[...crypto.getRandomValues(new Uint8Array(9))].map(b=>b.toString(36)).join('');
   try{
-    /* text/plain (Standard) → kein CORS-Preflight, den Apps Script nicht beantworten könnte */
-    const r=await fetch('https://script.google.com/macros/s/'+C.d+'/exec',{method:'POST',body:JSON.stringify({action:'send',key:C.k,id,...o})});
-    const j=await r.json();if(!j.ok)throw new Error(j.error||'');
+    await call({action:'send',id,...o});
     btn._id=null;['what','where','when','text'].forEach(i=>$('#'+i).value='');show('done');$('#dh').focus();
   }catch(e){msg.textContent=/voll/i.test(e.message)?'There are a lot of open favours already. Please try again later.':/Schl/.test(e.message)?'This link no longer works. Please ask for a new one.':'That didn’t go through. Your text is still here, so just try again.'}
   finally{sending=false;btn.disabled=false;btn.textContent=t}}
@@ -135,6 +156,30 @@ $('#f').onsubmit=e=>{e.preventDefault();const what=$('#what').value.trim();
 ['what','where'].forEach((k,i)=>$('#'+k).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$(['#where','#when'][i]).focus()}});
 $('#sendText').onclick=()=>{const text=$('#text').value.trim();if(!text){$('#m2').textContent='There’s nothing to send yet.';$('#text').focus();return}send({text},$('#sendText'),$('#m2'))};
 $('#more').onclick=()=>show('form');$('#cancel').onclick=()=>show('form');
+
+/* Status: „Current“ = offen, angenommen und alles, was sich in den letzten 2 Tagen erledigt hat; danach „History“ */
+const ICON={pending:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',accepted:'<path d="M12 20C5 15 3 11 5 7.5c2-3 6-2 7 1 1-3 5-4 7-1 2 3.5 0 7.5-7 12.5Z"/>',denied:'<path d="M6 6l12 12M18 6L6 18"/>',done:'<path d="M4 12.5l5.5 5.5L20 7"/>'},NAME={pending:'Pending',accepted:'Accepted',denied:'Denied',done:'Done'};
+let L=null,old=false,loading=false,failed='';
+const day=d=>{const n=new Date();n.setHours(12,0,0,0);const x=Math.round((d-n)/864e5);return x===0?'Today':x===1?'Tomorrow':x===-1?'Yesterday':d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})};
+const noon=t=>{const d=new Date(t);d.setHours(12,0,0,0);return d};
+function rows(){return (L||[]).flatMap(r=>(r.m&&r.m.length?r.m:[{t:r.what||r.text,w:r.where,x:r.when,s:'pending',u:r.t}]).map(m=>({...m,r})))}
+const isOld=m=>(m.s==='done'||m.s==='denied')&&Date.now()-m.u>2*864e5;
+function item(m){const li=document.createElement('li'),d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span'),p=document.createElement('span');b.textContent=m.t;
+  const when=m.d?day(new Date(m.d+'T12:00'))+(m.h?', '+m.h:''):m.x||m.h||'';
+  s.textContent=m.s==='done'||m.s==='denied'?[m.w,NAME[m.s]+' '+day(noon(m.u)).replace(/^(T|Y)/,c=>c.toLowerCase())].filter(Boolean).join(' · '):[when,m.w].filter(Boolean).join(' · ')||'Asked '+day(noon(m.r.t)).toLowerCase();
+  p.className='st s-'+m.s;p.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[m.s]+'</svg>'+NAME[m.s];d.append(b,s);li.append(d,p);return li}
+function draw(){const box=$('#list');box.textContent='';$('#sNow').setAttribute('aria-selected',!old);$('#sOld').setAttribute('aria-selected',old);
+  const say=t=>{const e=document.createElement('p');e.className='hint';e.textContent=t;box.append(e)};
+  if(failed)say(failed);if(!L){if(!failed)say('Loading …');return}
+  const rank={accepted:0,pending:1,done:2,denied:3},l=rows().filter(m=>NAME[m.s]&&isOld(m)===old).sort((a,b)=>old?b.u-a.u:rank[a.s]-rank[b.s]||b.r.t-a.r.t);
+  if(!l.length){say(old?'Finished favours move here after two days.':'Nothing open right now. Ask me for something!');return}
+  const u=document.createElement('ul');l.forEach(m=>u.append(item(m)));box.append(u)}
+async function status(){show('status');draw();if(loading)return;loading=true;
+  try{L=(await call({action:'mine'})).items||[];failed=''}catch(e){failed=/Schl/.test(e.message)?'This link no longer works. Please ask for a new one.':'I can’t load the status right now. Check your connection and open this tab again.'}
+  loading=false;if(!$('#status').hidden)draw()}
+$('#tAsk').onclick=()=>show('form');$('#tStatus').onclick=$('#seeStatus').onclick=status;
+$('#sNow').onclick=()=>{old=false;draw()};$('#sOld').onclick=()=>{old=true;draw()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('#status').hidden)status()});
 
 /* Spracheingabe des Browsers; wo es sie nicht gibt, hilft das Mikrofon der Tastatur */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition,android=/Android/i.test(navigator.userAgent);
